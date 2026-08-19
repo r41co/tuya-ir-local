@@ -261,3 +261,29 @@ async def test_remote_unknown_command_errors(hass: HomeAssistant, hub) -> None:
             },
             blocking=True,
         )
+
+
+async def test_availability_dispatch_is_loop_safe(hass: HomeAssistant, hub) -> None:
+    """Availability updates arrive from the hub's worker thread.
+
+    The dispatcher runs a plain (non-@callback) target in an executor, which
+    would call async_write_ha_state off the event loop and trip Home
+    Assistant's thread-safety guard. This exercises that path directly.
+    """
+    from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+    from custom_components.tuya_ir import signal_availability
+
+    entry = await _setup(hass)
+    entity = "remote.ir_hub_192_168_1_65"
+    assert hass.states.get(entity).state != "unavailable"
+
+    hub.available = False
+    async_dispatcher_send(hass, signal_availability(entry.entry_id), False)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity).state == "unavailable"
+
+    hub.available = True
+    async_dispatcher_send(hass, signal_availability(entry.entry_id), True)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity).state != "unavailable"

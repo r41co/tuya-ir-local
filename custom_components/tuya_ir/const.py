@@ -7,6 +7,9 @@ CONF_LOCAL_KEY = "local_key"
 CONF_PROTOCOL = "protocol"
 CONF_CODEC = "codec"
 CONF_APPLIANCES = "appliances"
+CONF_DEVICE = "device"
+CONF_COMMAND = "command"
+CONF_TIMEOUT = "timeout"
 
 DEFAULT_PROTOCOL = 3.5
 SUPPORTED_PROTOCOLS = [3.1, 3.2, 3.3, 3.4, 3.5]

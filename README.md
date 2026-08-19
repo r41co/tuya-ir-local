@@ -47,13 +47,21 @@ directory and restart.
 
 ## Setup
 
-[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=tuya_ir)
+**Order matters:** install first, restart Home Assistant, *then* add the
+integration. The "Add integration" button below only works once Home Assistant
+has loaded the integration — before that it reports *"This integration does not
+support configuration via the UI"*, which just means it does not know the
+`tuya_ir` domain yet.
 
-**Settings → Devices & Services → Add Integration → "Tuya IR Hub"**, then enter:
+1. Install via HACS (above) or manually.
+2. **Restart Home Assistant.** Not just "reload"— a full restart.
+3. **Settings → Devices & Services → Add Integration → "Tuya IR Hub"**.
+
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=tuya_ir)
 
 | Field | Where to get it |
 |---|---|
-| IP address | your router's DHCP list |
+| IP address | your router's DHCP list — give the hub a static lease |
 | Device ID | Tuya IoT platform, or a Smart Life export |
 | Local key | same — 16 characters, **changes every time you re-pair the device** |
 | Protocol | `3.5` for recent hubs; try `3.4`/`3.3` if setup fails |
@@ -70,35 +78,93 @@ fail on a perfectly healthy device.
 | `switch.*_ir_repeater` | listen continuously and re-transmit what it hears |
 | `climate.*` | one per configured appliance, full thermostat card |
 
-### Remote
+Entities declare `assumed_state`: IR is one-way, so Home Assistant tracks what
+it *sent*, not what the appliance is actually doing.
+
+## Adding devices
+
+Everything is done from **Settings → Devices & Services → Tuya IR Hub →
+Configure**. That menu has three options.
+
+### An air conditioner
+
+**Configure → Add an appliance** → give it a name (e.g. `Bedroom AC`) and pick
+its type from the dropdown.
+
+You get a full thermostat card immediately — no learning, no button pressing.
+The protocol is synthesized, so every temperature/fan/swing combination works
+from the start.
+
+Supported types: **Godrej AC** (16–30 °C, fan auto/low/medium/high, 10 swing
+patterns). To add another brand, see
+[Adding an appliance type](#adding-an-appliance-type).
+
+> An AC remote is *stateful*: each press sends the whole state
+> (power + temperature + fan + swing) as one burst. There is no incremental
+> "temperature up" code, which is why a codec beats learning here.
+
+### Any other remote (TV, fan, soundbar…)
+
+**Configure → Learn a remote button**, then:
+
+1. **Appliance name** — groups the buttons, e.g. `tv`
+2. **Button name** — e.g. `power`, `volume_up`
+3. **Seconds to wait** — 30 is plenty
+
+Submit, then **immediately point the physical remote at the hub and press the
+button**. Get close — within a foot. Repeat for each button you want.
+
+Names are lowercased and spaces become underscores, so `Volume Up` is stored as
+`volume_up`.
+
+### Using what you learned
 
 ```yaml
-# Send a stored code
+action: remote.send_command
+target:
+  entity_id: remote.ir_hub_192_168_1_65   # your actual entity id
+data:
+  device: tv
+  command: power
+```
+
+Several buttons in order, and repeats for stubborn devices:
+
+```yaml
 action: remote.send_command
 target: {entity_id: remote.ir_hub_192_168_1_65}
 data:
   device: tv
-  command: power
-
-# Send a raw code without storing it
-data:
-  command: "b64:kSPJEXgCrwZ4Ak..."
-
-# Learn one — a notification tells you when to press
-action: remote.learn_command
-data:
-  device: tv
-  command: [power, volume_up]
-  timeout: 30
+  command: [volume_up, volume_up, volume_up]
+  delay_secs: 0.3
+  num_repeats: 1
 ```
 
-Stored codes are listed in the remote's `devices` attribute.
+A raw code, without storing it first:
+
+```yaml
+data:
+  command: "b64:kSPJEXgCrwZ4Ak..."
+```
+
+Everything learned is listed in the remote entity's `devices` attribute
+(**Developer Tools → States**), so you can always see what names exist.
+
+To remove one:
+
+```yaml
+action: remote.delete_command
+target: {entity_id: remote.ir_hub_192_168_1_65}
+data:
+  device: tv
+  command: [power]
+```
 
 ### IR repeater
 
-Turn it on and the hub parks in learning mode, re-transmitting everything it
-hears. Each repeat fires a `tuya_ir_code_repeated` event you can trigger
-automations from.
+Turn on the `IR repeater` switch and the hub parks in learning mode,
+re-transmitting everything it hears. Each repeat fires a
+`tuya_ir_code_repeated` event you can trigger automations from.
 
 Three limits, all inherent to the hardware:
 
@@ -109,16 +175,8 @@ Three limits, all inherent to the hardware:
   codes are ignored for 0.8 s after any transmission. Without that guard the
   repeater feeds itself in a loop.
 
-### Appliances
-
-**Settings → Devices & Services → Tuya IR Hub → Configure → Add an appliance**.
-Each becomes its own device with a thermostat card.
-
-Every change transmits the **whole** state — an AC remote has no incremental
-"temperature up" command, only a full power+temp+fan+swing burst.
-
-Supported out of the box: **Godrej AC** (16–30 °C, fan auto/low/medium/high,
-10 swing patterns).
+Leaving it on also means the hub is parked in study mode; sending a command
+briefly interrupts listening.
 
 ## Adding an appliance type
 

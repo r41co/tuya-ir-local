@@ -17,12 +17,14 @@ from homeassistant.components.remote import (
     RemoteEntityFeature,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from . import TuyaIRRuntime
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+from . import TuyaIRRuntime, signal_codes_updated
 from .const import DEFAULT_LEARN_TIMEOUT, DOMAIN
 from .entity import TuyaIREntity
 from .hub import TuyaIRError
@@ -58,6 +60,18 @@ class TuyaIRRemote(TuyaIREntity, RemoteEntity, RestoreEntity):
         await super().async_added_to_hass()
         if (last := await self.async_get_last_state()) is not None:
             self._attr_is_on = last.state != "off"
+        # Refresh whenever the code library changes, whoever changed it.
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                signal_codes_updated(self._entry.entry_id),
+                self._handle_codes_updated,
+            )
+        )
+
+    @callback
+    def _handle_codes_updated(self) -> None:
+        self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable sending. The hub has no power state; this is a local guard."""

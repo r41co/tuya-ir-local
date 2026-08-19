@@ -36,6 +36,10 @@ def signal_availability(entry_id: str) -> str:
     return f"{DOMAIN}_availability_{entry_id}"
 
 
+def signal_codes_updated(entry_id: str) -> str:
+    return f"{DOMAIN}_codes_updated_{entry_id}"
+
+
 @dataclass
 class TuyaIRRuntime:
     """Shared objects for one config entry."""

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
@@ -46,5 +47,6 @@ class TuyaIREntity(Entity):
             )
         )
 
+    @callback
     def _handle_availability(self, _available: bool) -> None:
         self.async_write_ha_state()

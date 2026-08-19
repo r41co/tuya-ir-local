@@ -29,7 +29,8 @@
         "title": "Tuya IR Hub",
         "menu_options": {
           "add": "Add an appliance",
-          "remove": "Remove an appliance"
+          "remove": "Remove an appliance",
+          "learn": "Learn a remote button"
         }
       },
       "add": {
@@ -45,14 +46,27 @@
         "data": {
           "appliances": "Appliances to remove"
         }
+      },
+      "learn": {
+        "title": "Learn a remote button",
+        "description": "Give the appliance and button a name, then submit and immediately point the physical remote at the hub and press the button.\n\nAlready learned: {known}",
+        "data": {
+          "device": "Appliance name (e.g. tv, fan)",
+          "command": "Button name (e.g. power, volume_up)",
+          "timeout": "Seconds to wait for the button press"
+        }
       }
     },
     "error": {
-      "duplicate_name": "An appliance with that name already exists."
+      "duplicate_name": "An appliance with that name already exists.",
+      "learn_failed": "Could not talk to the hub while learning. Check that it is online.",
+      "learn_timeout": "No IR signal received. Point the remote at the hub, get close, and try again."
     },
     "abort": {
       "no_codecs": "No appliance codecs are installed.",
-      "nothing_to_remove": "There are no appliances to remove."
+      "nothing_to_remove": "There are no appliances to remove.",
+      "learn_success": "Learned {command} for {device} ({length} characters). Send it with the remote.send_command action.",
+      "not_loaded": "The hub is not loaded. Reload the integration and try again."
     }
   },
   "entity": {

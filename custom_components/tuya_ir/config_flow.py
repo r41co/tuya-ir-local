@@ -15,10 +15,14 @@ from . import codecs
 from .const import (
     CONF_APPLIANCES,
     CONF_CODEC,
+    CONF_COMMAND,
+    CONF_DEVICE,
     CONF_DEVICE_ID,
     CONF_LOCAL_KEY,
     CONF_PROTOCOL,
+    DEFAULT_LEARN_TIMEOUT,
     DEFAULT_PROTOCOL,
+    CONF_TIMEOUT,
     DOMAIN,
     SUPPORTED_PROTOCOLS,
 )
@@ -88,7 +92,64 @@ class TuyaIROptionsFlow(OptionsFlow):
         return list(self._entry.options.get(CONF_APPLIANCES, []))
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["add", "remove"])
+        return self.async_show_menu(
+            step_id="init", menu_options=["add", "remove", "learn"]
+        )
+
+    async def async_step_learn(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Learn one IR code straight from the UI.
+
+        Saves a trip through Developer Tools for the common case of teaching
+        the hub a TV or fan remote. The learn itself runs in an executor, so
+        the wait does not block the event loop.
+        """
+        runtime = self.hass.data.get(DOMAIN, {}).get(self._entry.entry_id)
+        if runtime is None:
+            return self.async_abort(reason="not_loaded")
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            device = user_input[CONF_DEVICE].strip().lower().replace(" ", "_")
+            command = user_input[CONF_COMMAND].strip().lower().replace(" ", "_")
+            timeout = user_input[CONF_TIMEOUT]
+            try:
+                code = await self.hass.async_add_executor_job(
+                    runtime.hub.learn, timeout
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Learn failed: %s", err)
+                errors["base"] = "learn_failed"
+            else:
+                if not code:
+                    errors["base"] = "learn_timeout"
+                else:
+                    await runtime.store.async_set(device, command, code)
+                    return self.async_abort(
+                        reason="learn_success",
+                        description_placeholders={
+                            "device": device,
+                            "command": command,
+                            "length": str(len(code)),
+                        },
+                    )
+
+        known = sorted(runtime.store.devices)
+        return self.async_show_form(
+            step_id="learn",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_DEVICE): str,
+                    vol.Required(CONF_COMMAND): str,
+                    vol.Required(CONF_TIMEOUT, default=DEFAULT_LEARN_TIMEOUT): vol.All(
+                        vol.Coerce(int), vol.Range(min=5, max=120)
+                    ),
+                }
+            ),
+            errors=errors,
+            description_placeholders={"known": ", ".join(known) or "none yet"},
+        )
 
     async def async_step_add(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         available = codecs.available()

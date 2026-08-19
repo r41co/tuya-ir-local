@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 
 from .const import STORAGE_KEY, STORAGE_VERSION
@@ -18,6 +19,8 @@ class CodeStore:
     """
 
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+        self._hass = hass
+        self._entry_id = entry_id
         self._store: Store = Store(hass, STORAGE_VERSION, f"{STORAGE_KEY}_{entry_id}")
         self._data: dict[str, dict[str, str]] = {}
 
@@ -27,6 +30,11 @@ class CodeStore:
 
     async def _async_save(self) -> None:
         await self._store.async_save({"devices": self._data})
+        # Tell entities the code library changed; without this the remote's
+        # exposed command list goes stale after a learn or delete.
+        from . import signal_codes_updated  # local import avoids a cycle
+
+        async_dispatcher_send(self._hass, signal_codes_updated(self._entry_id))
 
     @property
     def devices(self) -> dict[str, dict[str, str]]:
