@@ -1,0 +1,15 @@
+{
+  "hub": {
+    "name": "Smart IR Hub",
+    "id": "REPLACE_WITH_DEVICE_ID",
+    "ip": "192.168.1.x",
+    "key": "REPLACE_WITH_LOCAL_KEY",
+    "version": 3.5
+  },
+  "subdevices": {
+    "example_ac": {
+      "name": "Cloud-side virtual remote (not locally addressable)",
+      "id": "REPLACE_OR_OMIT"
+    }
+  }
+}

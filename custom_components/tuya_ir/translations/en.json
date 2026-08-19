@@ -1,0 +1,65 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Tuya IR Hub",
+        "description": "Connect to the hub over your LAN. The local key comes from the Tuya IoT platform or a Smart Life export.",
+        "data": {
+          "host": "IP address",
+          "device_id": "Device ID",
+          "local_key": "Local key",
+          "protocol": "Protocol version"
+        },
+        "data_description": {
+          "protocol": "Most recent hubs are 3.5. If setup fails, try 3.4 or 3.3.",
+          "local_key": "16 characters. It changes every time the device is re-paired in the app."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not open a session. Check the IP, device ID, local key, and protocol version. A wrong protocol version usually looks like a wrong key."
+    },
+    "abort": {
+      "already_configured": "This hub is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Tuya IR Hub",
+        "menu_options": {
+          "add": "Add an appliance",
+          "remove": "Remove an appliance"
+        }
+      },
+      "add": {
+        "title": "Add an appliance",
+        "description": "Creates a climate entity driven by a built-in protocol codec.",
+        "data": {
+          "name": "Name",
+          "codec": "Appliance type"
+        }
+      },
+      "remove": {
+        "title": "Remove appliances",
+        "data": {
+          "appliances": "Appliances to remove"
+        }
+      }
+    },
+    "error": {
+      "duplicate_name": "An appliance with that name already exists."
+    },
+    "abort": {
+      "no_codecs": "No appliance codecs are installed.",
+      "nothing_to_remove": "There are no appliances to remove."
+    }
+  },
+  "entity": {
+    "switch": {
+      "ir_repeater": {
+        "name": "IR repeater"
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+# Secrets — devices.json holds your hub's local key
+tools/devices.json
+tools/codes.json
+tools/codes_from_cloud.json
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
