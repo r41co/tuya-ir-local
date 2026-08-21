@@ -75,3 +75,63 @@ def test_truncated_frame_does_not_raise():
     """A partial read must be dropped, not crash the worker loop."""
     raw = _report({"202": "ABCDEFGHIJ"})
     assert list(_iter_reports(raw[:-10], KEY)) == []
+
+
+# --- transport: which DP layout the hub speaks ------------------------------
+
+
+def _hub(control_type):
+    from custom_components.tuya_ir.hub import TuyaIRHub
+
+    return TuyaIRHub(
+        host="192.168.1.65",
+        device_id="bfa1b2c3d4e5f60718293a",
+        local_key="0123456789abcdef",
+        protocol=3.5,
+        control_type=control_type,
+    )
+
+
+@pytest.mark.parametrize("control_type", [1, 2])
+def test_control_type_is_passed_explicitly(control_type):
+    """Left unset, tinytuya probes via a status query -- which these hubs refuse.
+
+    That probe would block during construction only to fail, so the type must
+    always be handed over rather than detected.
+    """
+    from unittest.mock import patch
+
+    with patch("custom_components.tuya_ir.hub.IRRemoteControlDevice") as device:
+        _hub(control_type)._make_device()
+
+    assert device.call_args.kwargs["control_type"] == control_type
+    assert device.call_args.kwargs["version"] == 3.5
+
+
+def test_send_uses_the_raw_base64_form():
+    """Not head/key: tinytuya only emits head type 1, which mangles Gree timings."""
+    from unittest.mock import MagicMock, patch
+
+    with patch("custom_components.tuya_ir.hub.IRRemoteControlDevice"):
+        hub = _hub(1)
+        hub._device = MagicMock()
+        hub._tx("kSPJEXgCrwZ4Ak")
+
+    hub._device.send_command.assert_called_once_with(
+        "send", {"base64_code": "kSPJEXgCrwZ4Ak"}
+    )
+
+
+def test_study_is_exited_before_it_is_armed():
+    """A hub already listening ignores a second 'study', so arming must reset it."""
+    from unittest.mock import MagicMock, patch
+
+    with patch("custom_components.tuya_ir.hub.IRRemoteControlDevice"):
+        hub = _hub(2)
+        hub._device = MagicMock()
+        with patch("custom_components.tuya_ir.hub.time.sleep"):
+            hub._arm_study()
+
+    assert hub._device.study_end.called
+    assert hub._device.study_start.called
+    assert hub._study_armed is True

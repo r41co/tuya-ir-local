@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import tinytuya
 import voluptuous as vol
 
 from homeassistant.config_entries import (
@@ -32,11 +33,14 @@ from . import codecs
 from .const import (
     CONF_CODEC,
     CONF_COMMAND,
+    CONF_CONTROL_TYPE,
     CONF_DEVICE_ID,
     CONF_LOCAL_KEY,
     CONF_NAMESPACE,
     CONF_PROTOCOL,
     CONF_TIMEOUT,
+    CONTROL_TYPES,
+    DEFAULT_CONTROL_TYPE,
     DEFAULT_LEARN_TIMEOUT,
     DEFAULT_PROTOCOL,
     DOMAIN,
@@ -54,8 +58,23 @@ STEP_USER = vol.Schema(
         vol.Required(CONF_DEVICE_ID): str,
         vol.Required(CONF_LOCAL_KEY): str,
         vol.Required(CONF_PROTOCOL, default=DEFAULT_PROTOCOL): vol.In(SUPPORTED_PROTOCOLS),
+        vol.Required(CONF_CONTROL_TYPE, default=DEFAULT_CONTROL_TYPE): vol.In(CONTROL_TYPES),
     }
 )
+
+# Long enough for every hub on a quiet network to have broadcast at least once;
+# Tuya devices announce themselves roughly every 5 seconds.
+SCAN_SECONDS = 12
+
+
+def _scan() -> dict[str, dict[str, Any]]:
+    """Listen for Tuya UDP announcements. Blocking -- call from an executor.
+
+    `poll=False` matters: polling asks each device for its status, and the hubs
+    this integration targets refuse status queries, so polling would add delay
+    to reach the same answer.
+    """
+    return tinytuya.deviceScan(verbose=False, maxretry=SCAN_SECONDS, color=False, poll=False)
 
 
 def _slug(value: str) -> str:
@@ -68,6 +87,10 @@ class TuyaIRConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 2
 
+    def __init__(self) -> None:
+        self._discovered: dict[str, dict[str, Any]] = {}
+        self._prefill: dict[str, Any] = {}
+
     async def _async_test(self, user_input: dict[str, Any]) -> bool:
         """True if host/id/key/protocol can complete a session negotiation."""
         hub = TuyaIRHub(
@@ -75,6 +98,7 @@ class TuyaIRConfigFlow(ConfigFlow, domain=DOMAIN):
             device_id=user_input[CONF_DEVICE_ID],
             local_key=user_input[CONF_LOCAL_KEY],
             protocol=user_input[CONF_PROTOCOL],
+            control_type=user_input.get(CONF_CONTROL_TYPE, DEFAULT_CONTROL_TYPE),
         )
         try:
             # Verifies the key by completing a session negotiation. A status
@@ -86,6 +110,59 @@ class TuyaIRConfigFlow(ConfigFlow, domain=DOMAIN):
         return True
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Offer to find the hub, since only the local key truly needs typing."""
+        return self.async_show_menu(step_id="user", menu_options=["scan", "manual"])
+
+    async def async_step_scan(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Pick a hub off the LAN, then ask only for the local key.
+
+        The address, device id and protocol version are all broadcast by the
+        device; the local key is the one thing that has to come from the Tuya
+        cloud, so it is the one thing worth typing.
+        """
+        if user_input is not None:
+            found = self._discovered[user_input[CONF_DEVICE_ID]]
+            self._prefill = {
+                CONF_HOST: found["ip"],
+                CONF_DEVICE_ID: found["gwId"],
+                CONF_PROTOCOL: found["version"],
+            }
+            return await self.async_step_manual()
+
+        try:
+            devices = await self.hass.async_add_executor_job(_scan)
+        except Exception as err:  # noqa: BLE001 - UDP ports may be unavailable
+            _LOGGER.debug("LAN scan failed: %s", err)
+            return self.async_show_form(
+                step_id="manual", data_schema=STEP_USER, errors={"base": "scan_failed"}
+            )
+
+        configured = self._async_current_ids()
+        self._discovered = {
+            info["gwId"]: {**info, "ip": ip}
+            for ip, info in devices.items()
+            if info.get("gwId") and info["gwId"] not in configured
+        }
+        if not self._discovered:
+            return self.async_show_form(
+                step_id="manual", data_schema=STEP_USER, errors={"base": "none_found"}
+            )
+
+        return self.async_show_form(
+            step_id="scan",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_DEVICE_ID): vol.In(
+                        {
+                            device_id: f"{info['ip']} - {device_id} (protocol {info['version']})"
+                            for device_id, info in self._discovered.items()
+                        }
+                    )
+                }
+            ),
+        )
+
+    async def async_step_manual(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -98,7 +175,11 @@ class TuyaIRConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
             errors["base"] = "cannot_connect"
 
-        return self.async_show_form(step_id="user", data_schema=STEP_USER, errors=errors)
+        return self.async_show_form(
+            step_id="manual",
+            data_schema=self.add_suggested_values_to_schema(STEP_USER, self._prefill),
+            errors=errors,
+        )
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None

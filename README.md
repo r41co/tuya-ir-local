@@ -48,10 +48,13 @@ S09, S16, S18 and S11 blasters.
 A **second, newer DP layout** exists on some models, spreading the same fields
 across DPs 1–13 (`1` = mode, `2` = learned report, `3` = head, `4`–`6`/`11` =
 key codes, `7`–`9`/`12` = key study, `10` = delay, `13` = code type). tinytuya
-calls these "control type 2". If your hub does not respond on 201/202, that is
-almost certainly why — please
-[open an issue](https://github.com/milindmadhukar/tuya-ir-local/issues) with the
-output of `python -m tinytuya scan`.
+calls this "control type 2", and it is supported — pick it in the **Datapoint
+layout** field during setup if the default does not work.
+
+It is not auto-detected, deliberately. Detection works by reading the device
+status, and gateway-class hubs — exactly the ones this integration exists for —
+refuse status queries, so an automatic probe would stall and then guess. A
+setting with a documented default beats a guess that cannot work.
 
 > **Zigbee** IR blasters (UFO-R11, ZS08) are a different animal — they speak
 > Zigbee clusters, not this protocol, and their base64 is FastLZ-compressed
@@ -119,12 +122,20 @@ support configuration via the UI"*, which just means it does not know the
 
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=tuya_ir)
 
+Choose **Scan for hubs on my network** and Home Assistant listens for the UDP
+announcements Tuya devices broadcast every few seconds. Pick yours from the
+list and the address, device ID and protocol version are filled in — the local
+key is the only field left, because it is the only one the device does not
+broadcast. If the scan finds nothing, or UDP 6666/6667 is unavailable, you drop
+straight to manual entry.
+
 | Field | Where to get it |
 |---|---|
-| IP address | `python -m tinytuya scan`, or your router's DHCP list |
+| IP address | discovered by the scan, or `python -m tinytuya scan` |
 | Device ID | the **hub's** ID from `devices.json` — *not* an appliance's |
 | Local key | same file. 16 characters, **changes on every re-pair** |
 | Protocol | `3.5` for recent hubs; try `3.4`/`3.3` if setup fails |
+| Datapoint layout | `1` (DP 201/202) for nearly every hub; `2` for DP 1–13 models |
 
 Setup validates by completing a **session-key negotiation**, not a status
 query — this hub never answers a status query, so a status-based check would

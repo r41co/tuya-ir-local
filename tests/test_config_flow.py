@@ -10,6 +10,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.tuya_ir.const import (
     CONF_CODEC,
+    CONF_CONTROL_TYPE,
     CONF_COMMAND,
     CONF_DEVICE_ID,
     CONF_LOCAL_KEY,
@@ -26,7 +27,19 @@ USER_INPUT = {
     CONF_DEVICE_ID: "bfa1b2c3d4e5f60718293a",
     CONF_LOCAL_KEY: "0123456789abcdef",
     CONF_PROTOCOL: 3.5,
+    CONF_CONTROL_TYPE: 1,
 }
+
+
+async def _manual_form(hass):
+    """Walk the opening menu to the manual-entry form."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.MENU
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "manual"}
+    )
 
 
 @pytest.fixture
@@ -66,11 +79,9 @@ def _subentries(entry, kind):
 
 async def test_user_flow_success(hass: HomeAssistant, patched_hub) -> None:
     """Happy path creates an entry and validates by session negotiation."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _manual_form(hass)
     assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "user"
+    assert result["step_id"] == "manual"
 
     result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
     await hass.async_block_till_done()
@@ -86,9 +97,7 @@ async def test_user_flow_cannot_connect(hass: HomeAssistant) -> None:
     hub = MagicMock()
     hub.test_connection.side_effect = Exception("bad key")
     with patch("custom_components.tuya_ir.config_flow.TuyaIRHub", return_value=hub):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
+        result = await _manual_form(hass)
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], USER_INPUT
         )
@@ -103,12 +112,85 @@ async def test_duplicate_hub_aborts(hass: HomeAssistant, patched_hub) -> None:
         domain=DOMAIN, data=USER_INPUT, unique_id=USER_INPUT[CONF_DEVICE_ID]
     ).add_to_hass(hass)
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _manual_form(hass)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+
+
+SCAN_RESULT = {
+    "192.168.1.65": {"gwId": "bfa1b2c3d4e5f60718293a", "version": "3.5"},
+    "192.168.1.99": {"gwId": "bf99999999999999999999", "version": "3.3"},
+}
+
+
+async def test_scan_prefills_everything_but_the_key(hass: HomeAssistant, patched_hub) -> None:
+    """The address, id and version are broadcast; only the key must be typed."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch("custom_components.tuya_ir.config_flow._scan", return_value=SCAN_RESULT):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"next_step_id": "scan"}
+        )
+    assert result["step_id"] == "scan"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_DEVICE_ID: "bfa1b2c3d4e5f60718293a"}
+    )
+    assert result["step_id"] == "manual"
+    suggested = {
+        key.schema: key.description["suggested_value"]
+        for key in result["data_schema"].schema
+        if key.description and "suggested_value" in key.description
+    }
+    assert suggested[CONF_HOST] == "192.168.1.65"
+    assert suggested[CONF_DEVICE_ID] == "bfa1b2c3d4e5f60718293a"
+    assert suggested[CONF_PROTOCOL] == "3.5"
+
+
+async def test_scan_hides_hubs_already_configured(hass: HomeAssistant, patched_hub) -> None:
+    """Offering a hub you already have just produces an abort two clicks later."""
+    MockConfigEntry(
+        domain=DOMAIN, data=USER_INPUT, unique_id=USER_INPUT[CONF_DEVICE_ID]
+    ).add_to_hass(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch("custom_components.tuya_ir.config_flow._scan", return_value=SCAN_RESULT):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"next_step_id": "scan"}
+        )
+    choices = result["data_schema"].schema[CONF_DEVICE_ID].container
+    assert list(choices) == ["bf99999999999999999999"]
+
+
+async def test_scan_falls_back_to_manual_entry(hass: HomeAssistant, patched_hub) -> None:
+    """UDP 6666/6667 may be unavailable; that must not be a dead end."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch(
+        "custom_components.tuya_ir.config_flow._scan", side_effect=OSError("port in use")
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"next_step_id": "scan"}
+        )
+    assert result["step_id"] == "manual"
+    assert result["errors"] == {"base": "scan_failed"}
+
+
+async def test_scan_with_nothing_found_falls_back(hass: HomeAssistant, patched_hub) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch("custom_components.tuya_ir.config_flow._scan", return_value={}):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"next_step_id": "scan"}
+        )
+    assert result["step_id"] == "manual"
+    assert result["errors"] == {"base": "none_found"}
 
 
 async def test_reconfigure_updates_credentials(hass: HomeAssistant, patched_hub) -> None:

@@ -191,6 +191,15 @@ Requires Home Assistant **2026.8** — config subentries landed in 2025.3, and
 
 ### Design constraints that shaped it
 
+**Both DP layouts, one implementation.** Sends and study mode go through
+tinytuya's `IRRemoteControlDevice`, which already knows control type 1
+(DP 201/202) and control type 2 (DP 1-13). The type is always passed
+explicitly: `detect_control_type()` probes by reading device status, and these
+hubs refuse status queries, so auto-detection would block and then fail. Raw
+base64 is used rather than the head/key form, because `pulses_to_head_key()`
+only emits head type 1 -- which forces the bit mark and zero space to share a
+duration and quantises any protocol where they differ.
+
 **One connection, ever.** Tuya devices accept a single TCP connection, so
 entities cannot each open their own. A single worker thread owns the socket;
 entities submit work through a queue and block on an `Event` from an executor
@@ -247,8 +256,8 @@ break sending.
 | Gree codec vs. pre-Gree implementation | 1200/1200 states byte-identical |
 | Checksum valid across the widened state space | 5400/5400 |
 | Codec / protocol tests (`test_gree_codec.py`) | 19/19 pass |
-| Frame parsing, dps extraction (`test_hub_parsing.py`) | 12/12 pass |
-| Config, reconfigure and subentry flows (`test_config_flow.py`) | 14/14 pass |
+| Frame parsing, dps extraction, transport (`test_hub_parsing.py`) | 16/16 pass |
+| Config, reconfigure, scan and subentry flows (`test_config_flow.py`) | 18/18 pass |
 | End-to-end against a real HA instance (`test_integration.py`) | 14/14 pass |
 | Migration and two-hub isolation (`test_multi_hub.py`) | 6/6 pass |
 | Live transport against the hub | connect, send, heartbeat, stop — all pass |

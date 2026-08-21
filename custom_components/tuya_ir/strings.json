@@ -2,18 +2,35 @@
   "config": {
     "step": {
       "user": {
+        "title": "Add a Tuya IR hub",
+        "description": "Hubs announce themselves on the LAN, so scanning fills in everything except the local key.",
+        "menu_options": {
+          "scan": "Scan for hubs on my network",
+          "manual": "Enter the details myself"
+        }
+      },
+      "scan": {
+        "title": "Hubs found",
+        "description": "Pick the hub to add. Its address, ID and protocol version come from the device itself.",
+        "data": {
+          "device_id": "Hub"
+        }
+      },
+      "manual": {
         "title": "Connect to the hub",
         "description": "Run `python -m tinytuya wizard` to get the device ID and local key, and `python -m tinytuya scan` to find the IP.",
         "data": {
           "host": "IP address",
           "device_id": "Device ID",
           "local_key": "Local key",
-          "protocol": "Protocol version"
+          "protocol": "Protocol version",
+          "control_type": "Datapoint layout"
         },
         "data_description": {
           "device_id": "The hub's own ID. Appliances you added in the Tuya app are cloud-only virtual remotes and cannot be used here.",
           "protocol": "Most recent hubs are 3.5. If setup fails, try 3.4 or 3.3.",
-          "local_key": "16 characters. It changes every time the device is re-paired in the app."
+          "local_key": "16 characters. It changes every time the device is re-paired in the app.",
+          "control_type": "1 sends on DP 201 and learns on DP 202, which is what Tuya documents and what nearly every WiFi blaster uses. Try 2 (DPs 1-13) only if 1 does not work."
         }
       },
       "reconfigure": {
@@ -23,12 +40,15 @@
           "host": "IP address",
           "device_id": "Device ID",
           "local_key": "Local key",
-          "protocol": "Protocol version"
+          "protocol": "Protocol version",
+          "control_type": "Datapoint layout"
         }
       }
     },
     "error": {
-      "cannot_connect": "Could not open a session. Check the IP, device ID, local key, and protocol version. A wrong protocol version usually looks like a wrong key."
+      "cannot_connect": "Could not open a session. Check the IP, device ID, local key, and protocol version. A wrong protocol version usually looks like a wrong key.",
+      "scan_failed": "Could not scan the network \u2014 UDP ports 6666/6667 may be in use or blocked. Enter the details manually below.",
+      "none_found": "No new Tuya devices announced themselves. Check the hub is powered and on this network, or enter the details manually below."
     },
     "abort": {
       "already_configured": "This hub is already set up.",
@@ -46,7 +66,7 @@
       "step": {
         "user": {
           "title": "Add an appliance",
-          "description": "Creates a thermostat card driven by a built-in protocol codec. No learning needed — every temperature, mode and fan speed works immediately.",
+          "description": "Creates a thermostat card driven by a built-in protocol codec. No learning needed \u2014 every temperature, mode and fan speed works immediately.",
           "data": {
             "name": "Name",
             "codec": "Appliance type"
@@ -87,7 +107,7 @@
         },
         "reconfigure": {
           "title": "Learn a button",
-          "description": "Name the button, then submit and immediately point the physical remote at the hub and press it. Get close — within a foot.\n\nAlready learned: {known}",
+          "description": "Name the button, then submit and immediately point the physical remote at the hub and press it. Get close \u2014 within a foot.\n\nAlready learned: {known}",
           "data": {
             "command": "Button name (e.g. power, volume_up)",
             "timeout": "Seconds to wait for the button press"

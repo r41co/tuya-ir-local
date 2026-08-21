@@ -23,10 +23,12 @@ from homeassistant.util import slugify
 from .const import (
     CONF_APPLIANCES,
     CONF_CODEC,
+    CONF_CONTROL_TYPE,
     CONF_DEVICE_ID,
     CONF_LOCAL_KEY,
     CONF_NAMESPACE,
     CONF_PROTOCOL,
+    DEFAULT_CONTROL_TYPE,
     DEFAULT_PROTOCOL,
     DOMAIN,
     SUBENTRY_APPLIANCE,
@@ -136,6 +138,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         device_id=entry.data[CONF_DEVICE_ID],
         local_key=entry.data[CONF_LOCAL_KEY],
         protocol=entry.data.get(CONF_PROTOCOL, DEFAULT_PROTOCOL),
+        control_type=entry.data.get(CONF_CONTROL_TYPE, DEFAULT_CONTROL_TYPE),
         on_availability=_on_availability,
         on_repeat=_on_repeat,
     )

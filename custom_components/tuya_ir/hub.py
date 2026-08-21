@@ -6,6 +6,11 @@ background thread sole ownership of the connection; entities submit work to it
 through a queue and block on an Event (from an executor thread, never the event
 loop).
 
+Sends and study mode go through tinytuya's `IRRemoteControlDevice`, which knows
+both Tuya DP layouts -- DP 201/202 and the newer DP 1-13 spread -- so supporting
+the second kind of hub costs nothing here. The threaded reader below is the part
+tinytuya does not provide, and the part these hubs require.
+
 Two device behaviours drive the design:
 
   * The hub hangs up shortly after ACKing a command, so the session must be
@@ -25,12 +30,12 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-import tinytuya
+from tinytuya.Contrib.IRRemoteControlDevice import IRRemoteControlDevice
 from tinytuya.core.message_helper import parse_header, unpack_message
 
 from .const import (
+    DEFAULT_CONTROL_TYPE,
     DP_LEARN_CANDIDATES,
-    DP_SEND,
     HEARTBEAT_INTERVAL,
     RECONNECT_DELAY,
     SUPPRESS_AFTER_TX,
@@ -110,6 +115,7 @@ class TuyaIRHub:
         device_id: str,
         local_key: str,
         protocol: float = 3.5,
+        control_type: int = DEFAULT_CONTROL_TYPE,
         on_availability: Callable[[bool], None] | None = None,
         on_repeat: Callable[[str], None] | None = None,
     ) -> None:
@@ -117,6 +123,7 @@ class TuyaIRHub:
         self._device_id = device_id
         self._local_key = local_key
         self._protocol = protocol
+        self._control_type = control_type
         self._on_availability = on_availability
         self._on_repeat = on_repeat
 
@@ -129,7 +136,7 @@ class TuyaIRHub:
         self._suppress_until = 0.0
         self._available = False
 
-        self._device: tinytuya.Device | None = None
+        self._device: IRRemoteControlDevice | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -191,9 +198,7 @@ class TuyaIRHub:
         """
         dev = self._make_device()
         try:
-            dev._send_receive(  # noqa: SLF001 - tinytuya exposes no public equivalent
-                dev.generate_payload(tinytuya.HEART_BEAT), getresponse=False
-            )
+            dev.heartbeat(nowait=True)
             if dev.socket is None:
                 raise TuyaIRError("Could not open a session with the hub")
             if dev.local_key == self._local_key.encode():
@@ -208,9 +213,24 @@ class TuyaIRHub:
 
     # --------------------------------------------------------------- internal
 
-    def _make_device(self) -> tinytuya.Device:
-        dev = tinytuya.Device(
-            self._device_id, self._host, self._local_key, version=self._protocol
+    def _make_device(self) -> IRRemoteControlDevice:
+        """Build the transport.
+
+        `IRRemoteControlDevice` knows both DP layouts, so routing sends and
+        study mode through it is what makes control-type-2 hubs work without a
+        second protocol implementation here.
+
+        `control_type` is always passed explicitly: left unset, the constructor
+        calls `detect_control_type()`, which probes via a status query -- and
+        this class of hub refuses status queries, so it would block during
+        construction only to fail.
+        """
+        dev = IRRemoteControlDevice(
+            self._device_id,
+            self._host,
+            self._local_key,
+            version=self._protocol,
+            control_type=self._control_type,
         )
         dev.set_socketTimeout(5)
         dev.set_socketRetryLimit(1)
@@ -223,34 +243,33 @@ class TuyaIRHub:
             if self._on_availability:
                 self._on_availability(value)
 
-    def _dp201(self, payload: dict) -> None:
-        assert self._device is not None
-        self._device._send_receive(  # noqa: SLF001
-            self._device.generate_payload(tinytuya.CONTROL, {DP_SEND: json.dumps(payload)}),
-            getresponse=False,
-        )
-
     def _tx(self, code: str) -> None:
-        self._dp201({"control": "send_ir", "head": "", "key1": "1" + code, "type": 0})
+        assert self._device is not None
+        # Raw base64 rather than the head/key form: tinytuya's
+        # pulses_to_head_key() only emits head type 1, which forces the bit mark
+        # and the zero space to share a duration. Protocols where they differ
+        # (Gree among them) come back quantised and wrong.
+        self._device.send_command("send", {"base64_code": code})
         self._suppress_until = time.time() + SUPPRESS_AFTER_TX
 
     def _arm_study(self) -> None:
-        self._dp201({"control": "study_exit"})
+        assert self._device is not None
+        # Exit first: a hub already in study mode ignores a second 'study'.
+        self._device.study_end()
         time.sleep(0.3)
-        self._dp201({"control": "study"})
+        self._device.study_start()
         self._study_armed = True
 
     def _disarm_study(self) -> None:
-        self._dp201({"control": "study_exit"})
+        assert self._device is not None
+        self._device.study_end()
         self._study_armed = False
 
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
                 self._device = self._make_device()
-                self._device._send_receive(  # noqa: SLF001
-                    self._device.generate_payload(tinytuya.HEART_BEAT), getresponse=False
-                )
+                self._device.heartbeat(nowait=True)
                 if self._device.socket is None:
                     raise TuyaIRError("connection refused")
                 self._study_armed = False
@@ -328,9 +347,7 @@ class TuyaIRHub:
 
         # 4. Keep the session alive.
         if time.time() - last_hb >= HEARTBEAT_INTERVAL:
-            self._device._send_receive(  # noqa: SLF001
-                self._device.generate_payload(tinytuya.HEART_BEAT), getresponse=False
-            )
+            self._device.heartbeat(nowait=True)
             last_hb = time.time()
         return last_hb
 
