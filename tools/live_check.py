@@ -63,7 +63,7 @@ if not hub.available:
 print("    PASS")
 
 print("\n[3] send() a synthesized frame through the queue (27C, fan low)")
-code = godrej.encode(True, 27, "low", 1)
+code = godrej.encode(power=True, mode="cool", temp=27, fan="low", swing="auto")
 t0 = time.time()
 try:
     hub.send(code)

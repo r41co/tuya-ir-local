@@ -386,9 +386,18 @@ cp tools/devices.example.json tools/devices.json   # then fill it in
 .venv/bin/python tools/irhub.py send -n tv_power
 ```
 
-`tools/research/` holds the probes used to reverse-engineer the protocol, kept
-for provenance. `tools/live_check.py` exercises the integration's transport
-against real hardware.
+`tools/hwcheck.py` drives a real appliance through the integration's own hub and
+codec, so a pass there is a pass for what actually ships:
+
+```bash
+.venv/bin/python tools/hwcheck.py fan      # A/B the fan extremes, audibly
+.venv/bin/python tools/hwcheck.py modes    # cool -> humid -> blow
+.venv/bin/python tools/hwcheck.py turbo
+.venv/bin/python tools/hwcheck.py swing
+```
+
+`tools/live_check.py` exercises the transport alone. `tools/research/` holds the
+probes used to reverse-engineer the protocol, kept for provenance.
 
 > `tools/devices.json` holds your local key and is gitignored. Keep it that way.
 

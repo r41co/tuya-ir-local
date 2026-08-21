@@ -25,6 +25,13 @@ def _decode(code: str) -> list[int]:
     return _gree.bits_to_state(bits)
 
 
+# The pre-Gree implementation read the fan field rotated by two. Testing against
+# the unit settled it: commanding "high" made the fan audibly quieter. So these
+# frames are still exactly right -- only the labels moved. Translating here
+# rather than re-freezing the codes keeps them anchored to the original
+# hardware-verified capture.
+LEGACY_FAN_LABELS = {"medium": "auto", "high": "low", "auto": "medium", "low": "high"}
+
 # Codes captured from the implementation that predates the Gree discovery, which
 # was itself verified bit-for-bit against 70 frames from the physical remote.
 # Any change to these is a change to what the AC receives.
@@ -47,14 +54,14 @@ GOLDEN_PRE_GREE = {
 @pytest.mark.parametrize(("key", "expected"), sorted(GOLDEN_PRE_GREE.items(), key=repr))
 def test_matches_pre_gree_implementation(key, expected):
     """Rewriting on top of Gree must not have changed a single emitted byte."""
-    power, temp, fan, legacy_swing = key
+    power, temp, legacy_fan, legacy_swing = key
     codec = codecs.get("godrej_ac")
     assert (
         codec.encode(
             power=power,
             hvac_mode="cool" if power else "off",
             temp=temp,
-            fan=fan,
+            fan=LEGACY_FAN_LABELS[legacy_fan],
             swing=LEGACY_SWING_ALIASES[legacy_swing],
             preset=PRESET_NONE,
         )
@@ -68,6 +75,16 @@ def test_legacy_swing_names_still_resolve():
     for legacy, current in LEGACY_SWING_ALIASES.items():
         args = dict(power=True, hvac_mode="cool", temp=24, fan="auto", preset=PRESET_NONE)
         assert codec.encode(swing=legacy, **args) == codec.encode(swing=current, **args)
+
+
+def test_fan_labels_use_gree_ordering():
+    """Confirmed by ear against the unit: "high" must be the loud one."""
+    codec = codecs.get("godrej_ac")
+    assert codec.fan_values == {"auto": 0, "low": 1, "medium": 2, "high": 3}
+    for label, expected in codec.fan_values.items():
+        code = codec.encode(power=True, hvac_mode="cool", temp=24, fan=label,
+                            swing="last position", preset=PRESET_NONE)
+        assert _gree._get(_decode(code), _gree.FAN) == expected
 
 
 def test_registry_exposes_both_gree_codecs():

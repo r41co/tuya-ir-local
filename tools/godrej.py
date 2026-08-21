@@ -27,9 +27,9 @@ TEMP_MIN, TEMP_MAX = _gree.TEMP_MIN_C, _gree.TEMP_MAX_C
 SWING_NAMES = _gree.SWING_NAMES
 MODES = ["cool", "dry", "fan_only", "auto", "heat"]
 
-# The fan values read off this remote's captured frames. They are rotated by
-# two from Gree's canonical ordering; see the note in codecs/gree_ac.py.
-FAN = {"medium": 0, "med": 0, "high": 1, "auto": 2, "low": 3}
+# Gree's canonical fan values, confirmed against the unit by ear. The original
+# captures were read rotated by two; see the note in codecs/gree_ac.py.
+FAN = {**_gree.GREE_FAN, "med": _gree.GREE_FAN["medium"]}
 
 
 def build_state(power=True, mode="cool", temp=24, fan="auto",

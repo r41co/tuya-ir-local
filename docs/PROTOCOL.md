@@ -144,22 +144,32 @@ bit mark 632us; space 579us = 0, 1711us = 1   ->  140 pulses total
 The nominal Gree timings are 9000/4500/620/540/1600 with a 19980 µs message
 space; this unit runs 1–7% long, comfortably inside any decoder's tolerance.
 
-### One open question
+### The fan field, settled on hardware
 
-The fan values read off the original captures are rotated by two from Gree's
-canonical ordering (`old = gree ^ 0b10`):
+The fan values read off the original captures were rotated by two from Gree's
+canonical ordering (`captured = gree ^ 0b10`). Bit *positions* agreed with Gree
+exactly, so this was only ever a value-to-label question -- but it had to be
+answered against the unit, not argued about.
 
-| label | this codec | canonical Gree |
+Tested by ear rather than by eye, holding mode and temperature constant and
+changing nothing but fan speed: **low -> high -> low**, 25 s apart. The unit went
+*loud -> quiet -> loud*, so the captured reading was inverted. Switching to
+Gree's ordering and repeating gave *quiet -> loud -> quiet*.
+
+| label | captured (wrong) | Gree, and correct |
 |---|---|---|
 | auto | 2 | 0 |
 | low | 3 | 1 |
 | medium | 0 | 2 |
 | high | 1 | 3 |
 
-Bit *positions* agree with Gree exactly, so this is a value-to-label question,
-not a structural one. The captured values are kept because they came from this
-actual remote — but neither ordering has been confirmed against the unit's
-display, and it is worth one test.
+Anyone who had a fan speed set before this was fixed was getting the opposite
+of what they asked for. The stored label does not need migrating -- it now
+simply means what it says.
+
+Reproduce with `python tools/hwcheck.py fan`, which drives the appliance
+through the integration's own hub and codec rather than a parallel
+implementation, so a pass there is a pass for what ships.
 
 ### Verification
 
@@ -255,7 +265,9 @@ break sending.
 |---|---|
 | Gree codec vs. pre-Gree implementation | 1200/1200 states byte-identical |
 | Checksum valid across the widened state space | 5400/5400 |
-| Codec / protocol tests (`test_gree_codec.py`) | 19/19 pass |
+| Codec / protocol tests (`test_gree_codec.py`) | 21/21 pass |
+| Fan mapping against the physical unit | corrected, then confirmed by ear |
+| Modes, turbo and swing against the physical unit | transmitted; not yet eyeballed |
 | Frame parsing, dps extraction, transport (`test_hub_parsing.py`) | 16/16 pass |
 | Config, reconfigure, scan and subentry flows (`test_config_flow.py`) | 18/18 pass |
 | End-to-end against a real HA instance (`test_integration.py`) | 14/14 pass |

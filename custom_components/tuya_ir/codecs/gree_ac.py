@@ -93,24 +93,19 @@ class GreeAC(_GreeBase):
 class GodrejAC(_GreeBase):
     """Godrej air conditioner -- Gree protocol, YAW1F variant.
 
-    Two deliberate departures from generic Gree:
-
-    **Modes.** Restricted to what this remote has: Cool, Humid (Gree's `dry`)
+    **Modes.** The one deliberate departure from generic Gree: restricted to what this remote has: Cool, Humid (Gree's `dry`)
     and Blow (Gree's `fan_only`). The protocol carries heat and auto, but the
     unit does not, and offering a button that does nothing is worse than not
     offering it.
 
-    **Fan values.** Gree's canonical values are ``auto 0, low 1, medium 2,
-    high 3``; the values below are rotated by two (``old = gree ^ 0b10``). They
-    are kept because they came from labelled captures of this actual remote,
-    whereas the Gree ordering is what the protocol *usually* means. Every other
-    field agrees with Gree exactly, so this is a value-to-label question, not a
-    structural one -- but it is unverified either way and worth one test against
-    the real unit before it is changed.
+    **Fan values.** The original captures were read as ``medium 0, high 1,
+    auto 2, low 3``, rotated two from Gree's canonical ordering. Tested against
+    the unit: commanding "high" made the fan audibly quieter and "low" made it
+    louder, so the captured reading was inverted and Gree's ordering is right.
+    Inherited from the base class rather than overridden.
     """
 
     slug = "godrej_ac"
     name = "Godrej AC"
 
     hvac_modes = ["off", "cool", "dry", "fan_only"]
-    fan_values = {"medium": 0, "high": 1, "auto": 2, "low": 3}

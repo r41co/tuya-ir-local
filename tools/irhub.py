@@ -21,11 +21,12 @@ import tinytuya
 from tinytuya.core.message_helper import unpack_message, parse_header
 from tinytuya.Contrib.IRRemoteControlDevice import IRRemoteControlDevice as IR
 
-import godrej
-
+# Put this file's directory on the path before importing its siblings, so the
+# tool runs from anywhere rather than only from inside tools/.
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import godrej  # noqa: E402
 from _common import CODES, load_config  # noqa: E402
 
 HUB = load_config()["hub"]
