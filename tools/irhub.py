@@ -196,15 +196,17 @@ def cmd_send(args):
 
 
 def cmd_ac(args):
-    """Synthesize a Godrej AC frame for the requested state and transmit it.
+    """Synthesize a Godrej/Gree AC frame for the requested state and transmit it.
 
-    No learning needed: the protocol is known, so any (power, temp, fan, swing)
-    combination is generated on demand. See godrej.py.
+    No learning needed: the protocol is Gree and fully known, so any
+    (power, mode, temp, fan, swing, turbo) combination is generated on demand.
+    See godrej.py.
     """
     power = not args.off
-    code = godrej.encode(power=power, temp=args.temp, fan=args.fan, swing=args.swing)
-    bits = godrej.build_bits(power, args.temp, args.fan, args.swing)
-    print(f"[*] {godrej.describe(bits)}")
+    kwargs = dict(power=power, mode=args.mode, temp=args.temp, fan=args.fan,
+                  swing=args.swing, turbo=args.turbo, sleep=args.sleep)
+    code = godrej.encode(**kwargs)
+    print(f"[*] {godrej.describe(godrej.build_state(**kwargs))}")
     print(f"[*] {len(code)} char code")
 
     d = connect()
@@ -255,10 +257,15 @@ c = sub.add_parser("list", help="list saved codes")
 c.add_argument("-c", "--codes", default=str(CODES))
 c.set_defaults(func=cmd_list)
 
-e = sub.add_parser("ac", help="control the Godrej AC by state (no learning needed)")
-e.add_argument("-T", "--temp", type=float, default=24, help="16-30 degC")
-e.add_argument("-f", "--fan", default="auto", choices=["auto", "low", "med", "high"])
-e.add_argument("-w", "--swing", type=int, default=1, help="0-9 swing pattern")
+e = sub.add_parser("ac", help="control the Godrej/Gree AC by state (no learning needed)")
+e.add_argument("-T", "--temp", type=float, default=24,
+               help=f"{godrej.TEMP_MIN}-{godrej.TEMP_MAX} degC")
+e.add_argument("-m", "--mode", default="cool", choices=godrej.MODES,
+               help="dry = the remote's HUMID, fan_only = its BLOW")
+e.add_argument("-f", "--fan", default="auto", choices=["auto", "low", "med", "medium", "high"])
+e.add_argument("-w", "--swing", default="last position", choices=godrej.SWING_NAMES)
+e.add_argument("--turbo", action="store_true", help="the remote's TURBO")
+e.add_argument("--sleep", action="store_true")
 e.add_argument("--off", action="store_true", help="turn the AC off")
 e.add_argument("-r", "--repeat", type=int, default=1)
 e.add_argument("-d", "--delay", type=float, default=0.4)

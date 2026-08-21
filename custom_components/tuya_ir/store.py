@@ -50,6 +50,18 @@ class CodeStore:
         self._data.setdefault(device, {})[command] = code
         await self._async_save()
 
+    async def async_remove_device(self, device: str) -> None:
+        """Drop a whole namespace, e.g. when its remote device is deleted."""
+        if self._data.pop(device, None) is not None:
+            await self._async_save()
+
+    async def async_rename_device(self, old: str, new: str) -> None:
+        """Move a namespace, keeping its codes, e.g. when a remote is renamed."""
+        if old == new or old not in self._data:
+            return
+        self._data[new] = {**self._data.pop(old), **self._data.get(new, {})}
+        await self._async_save()
+
     async def async_delete(self, device: str, commands: list[str]) -> None:
         bucket = self._data.get(device)
         if not bucket:

@@ -1,14 +1,20 @@
 {
   "domain": "tuya_ir",
   "name": "Tuya IR Hub",
-  "codeowners": ["@milindmadhukar"],
+  "codeowners": [
+    "@milindmadhukar"
+  ],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/milindmadhukar/tuya-ir-local",
   "integration_type": "hub",
   "iot_class": "assumed_state",
   "issue_tracker": "https://github.com/milindmadhukar/tuya-ir-local/issues",
-  "loggers": ["tinytuya"],
-  "requirements": ["tinytuya==1.20.0"],
-  "version": "1.0.0"
+  "loggers": [
+    "tinytuya"
+  ],
+  "requirements": [
+    "tinytuya==1.20.0"
+  ],
+  "version": "2.0.0"
 }

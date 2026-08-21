@@ -5,6 +5,10 @@ transmits. Adding support for a new appliance means dropping one module in this
 package -- it is discovered and registered automatically at import, shows up in
 the config flow's dropdown, and needs no changes anywhere else.
 
+Codecs deliberately do NOT import Home Assistant. Capabilities are declared as
+plain strings (matching Home Assistant's `HVACMode` values where they overlap)
+so a codec can be exercised from a script or a test without a running HA.
+
 To add one:
 
     from . import ClimateCodec, register
@@ -13,9 +17,10 @@ To add one:
     class MyAC(ClimateCodec):
         slug = "my_ac"
         name = "My Brand AC"
+        hvac_modes = ["off", "cool", "heat"]
         fan_modes = ["auto", "low", "high"]
 
-        def encode(self, *, power, temp, fan, swing):
+        def encode(self, *, power, hvac_mode, temp, fan, swing, preset):
             return "<base64 pulses>"
 """
 from __future__ import annotations
@@ -38,11 +43,29 @@ class ClimateCodec:
     min_temp: float = 16.0
     max_temp: float = 30.0
     temp_step: float = 1.0
+
+    # Strings matching homeassistant.components.climate.HVACMode values.
+    hvac_modes: list[str] = ["off", "cool"]
     fan_modes: list[str] = []
     swing_modes: list[str] = []
+    preset_modes: list[str] = []
 
-    def encode(self, *, power: bool, temp: float, fan: str, swing: str) -> str:
-        """Return the base64 IR code for this appliance state."""
+    def encode(
+        self,
+        *,
+        power: bool,
+        hvac_mode: str,
+        temp: float,
+        fan: str | None,
+        swing: str | None,
+        preset: str | None,
+    ) -> str:
+        """Return the base64 IR code for this appliance state.
+
+        `power` is False when the unit should be off; `hvac_mode` then carries
+        the mode it would return to, because most protocols transmit power and
+        mode as separate fields in the same frame.
+        """
         raise NotImplementedError
 
 

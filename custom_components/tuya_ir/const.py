@@ -6,7 +6,13 @@ CONF_DEVICE_ID = "device_id"
 CONF_LOCAL_KEY = "local_key"
 CONF_PROTOCOL = "protocol"
 CONF_CODEC = "codec"
-CONF_APPLIANCES = "appliances"
+CONF_APPLIANCES = "appliances"   # legacy options key, migrated to subentries in v2
+CONF_NAMESPACE = "namespace"
+
+# Child devices of a hub. Each is a Home Assistant config subentry, so it gets
+# its own device in the registry and its own add/rename/remove UI.
+SUBENTRY_APPLIANCE = "appliance"
+SUBENTRY_REMOTE = "remote"
 CONF_DEVICE = "device"
 CONF_COMMAND = "command"
 CONF_TIMEOUT = "timeout"

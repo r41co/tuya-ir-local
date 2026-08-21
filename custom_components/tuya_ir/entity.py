@@ -26,6 +26,9 @@ class TuyaIREntity(Entity):
         self._entry = entry
         self._runtime = runtime
         self._hub = runtime.hub
+        # The hub's own device. Child devices (appliances, learned remotes)
+        # point at it with `via_device_id`; it is registered during setup so
+        # that id always exists by the time an entity is added.
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,

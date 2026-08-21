@@ -120,31 +120,22 @@ async def test_climate_transmits_full_state(hass: HomeAssistant, hub) -> None:
     # requested state -- not merely that *something* was sent.
     from tinytuya.Contrib.IRRemoteControlDevice import IRRemoteControlDevice as IR
 
-    from custom_components.tuya_ir.codecs.godrej_ac import (
-        BIT_MARK,
-        FOOTER_SPACE,
-        GAP_SPACE,
-        HDR_MARK,
-        ONE_SPACE,
-    )
+    from custom_components.tuya_ir.codecs import _gree
 
     pulses = IR.base64_to_pulses(code)
-    assert len(pulses) == 140, "Godrej frame is 140 pulses"
-    assert abs(pulses[0] - HDR_MARK) < HDR_MARK * 0.1
+    assert len(pulses) == 140, "a Gree frame is 140 pulses"
 
-    bits = []
-    i = 2
-    while i + 1 < len(pulses) and len(bits) < 67:
-        space = pulses[i + 1]
-        if abs(space - GAP_SPACE) < GAP_SPACE * 0.3 or abs(space - FOOTER_SPACE) < FOOTER_SPACE * 0.3:
-            i += 2
-            continue
-        bits.append(1 if abs(space - ONE_SPACE) < ONE_SPACE * 0.3 else 0)
-        i += 2
+    bits = _gree.decode_pulses(pulses)
+    assert bits is not None, "transmitted frame does not decode as Gree"
+    state = _gree.bits_to_state(bits)
 
-    temp = (bits[8] | bits[9] << 1 | bits[10] << 2 | bits[11] << 3) + 16
-    assert temp == 22, f"transmitted frame encodes {temp}C, expected 22C"
-    assert bits[3] == 1, "setting a temperature should imply power on"
+    # A frame whose checksum does not verify would be ignored by the AC, so
+    # this is the assertion that actually proves the frame is usable.
+    assert state[7] >> 4 == _gree.checksum(state), "bad Gree checksum on the wire"
+
+    assert _gree._get(state, _gree.TEMP) + 16 == 22
+    assert _gree._get(state, _gree.POWER) == 1, "setting a temperature implies power on"
+    assert _gree._get(state, _gree.MODE) == _gree.MODE_COOL
 
     state = hass.states.get("climate.bedroom_ac")
     assert state.attributes[ATTR_TEMPERATURE] == 22
@@ -287,3 +278,75 @@ async def test_availability_dispatch_is_loop_safe(hass: HomeAssistant, hub) -> N
     async_dispatcher_send(hass, signal_availability(entry.entry_id), True)
     await hass.async_block_till_done()
     assert hass.states.get(entity).state != "unavailable"
+
+
+async def test_climate_exposes_the_modes_the_codec_declares(hass: HomeAssistant, hub) -> None:
+    """Humid and Blow reach the card, not just Cool."""
+    await _setup(hass)
+    attrs = hass.states.get("climate.bedroom_ac").attributes
+    assert attrs["hvac_modes"] == ["off", "cool", "dry", "fan_only"]
+    assert attrs["preset_modes"] == ["none", "boost", "sleep"]
+    assert attrs["swing_modes"][0] == "last position"
+
+
+async def test_climate_mode_and_preset_reach_the_wire(hass: HomeAssistant, hub) -> None:
+    """Selecting Humid + Turbo must change the transmitted frame, not just the state."""
+    from tinytuya.Contrib.IRRemoteControlDevice import IRRemoteControlDevice as IR
+
+    from custom_components.tuya_ir.codecs import _gree
+
+    await _setup(hass)
+    await hass.services.async_call(
+        CLIMATE_DOMAIN, "set_hvac_mode",
+        {ATTR_ENTITY_ID: "climate.bedroom_ac", "hvac_mode": "dry"}, blocking=True,
+    )
+    await hass.services.async_call(
+        CLIMATE_DOMAIN, "set_preset_mode",
+        {ATTR_ENTITY_ID: "climate.bedroom_ac", "preset_mode": "boost"}, blocking=True,
+    )
+    await hass.async_block_till_done()
+
+    state = _gree.bits_to_state(_gree.decode_pulses(IR.base64_to_pulses(hub.send.call_args[0][0])))
+    assert _gree._get(state, _gree.MODE) == _gree.MODE_DRY
+    assert _gree._get(state, _gree.TURBO) == 1
+    assert _gree._get(state, _gree.POWER) == 1
+    assert hass.states.get("climate.bedroom_ac").state == "dry"
+
+
+async def test_features_are_derived_from_the_codec(hass: HomeAssistant, hub) -> None:
+    """A codec with no fan or swing must not advertise dead controls."""
+    from homeassistant.components.climate import ClimateEntityFeature
+
+    from custom_components.tuya_ir import codecs
+
+    class _Bare(codecs.ClimateCodec):
+        slug = "test_bare"
+        name = "Bare"
+        hvac_modes = ["off", "heat"]
+        fan_modes = []
+        swing_modes = []
+        preset_modes = []
+
+        def encode(self, **kwargs):
+            return "AAAA"
+
+    codecs.register(_Bare)
+    try:
+        entry = await _setup(
+            hass, options={CONF_APPLIANCES: [{"name": "Heater", CONF_CODEC: "test_bare"}]}
+        )
+        assert entry is not None
+        features = hass.states.get("climate.heater").attributes["supported_features"]
+        assert not features & ClimateEntityFeature.FAN_MODE
+        assert not features & ClimateEntityFeature.SWING_MODE
+        assert not features & ClimateEntityFeature.PRESET_MODE
+        assert features & ClimateEntityFeature.TARGET_TEMPERATURE
+        # turn_on has no "cool" to fall back to; it must use the codec's own mode.
+        await hass.services.async_call(
+            CLIMATE_DOMAIN, SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: "climate.heater"}, blocking=True,
+        )
+        await hass.async_block_till_done()
+        assert hass.states.get("climate.heater").state == "heat"
+    finally:
+        codecs._REGISTRY.pop("test_bare", None)

@@ -16,16 +16,20 @@ from homeassistant.components.remote import (
     RemoteEntity,
     RemoteEntityFeature,
 )
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.util import slugify
 
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from . import TuyaIRRuntime, signal_codes_updated
-from .const import DEFAULT_LEARN_TIMEOUT, DOMAIN
+from .const import CONF_NAMESPACE, DEFAULT_LEARN_TIMEOUT, DOMAIN, SUBENTRY_REMOTE
 from .entity import TuyaIREntity
 from .hub import TuyaIRError
 
@@ -36,10 +40,26 @@ RAW_PREFIX = "b64:"
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     runtime: TuyaIRRuntime = hass.data[DOMAIN][entry.entry_id]
+
+    # The hub's own remote: raw sends, and the `device:` convention for stored
+    # codes. Kept exactly as it was so existing automations do not break.
     async_add_entities([TuyaIRRemote(entry, runtime)])
+
+    hub_device_id = dr.async_get(hass).async_get_device(
+        identifiers={(DOMAIN, entry.entry_id)}
+    ).id
+    for subentry_id, subentry in entry.subentries.items():
+        if subentry.subentry_type != SUBENTRY_REMOTE:
+            continue
+        async_add_entities(
+            [TuyaIRLearnedRemote(entry, runtime, subentry, hub_device_id)],
+            config_subentry_id=subentry_id,
+        )
 
 
 class TuyaIRRemote(TuyaIREntity, RemoteEntity, RestoreEntity):
@@ -177,3 +197,47 @@ class TuyaIRRemote(TuyaIREntity, RemoteEntity, RestoreEntity):
                 name: sorted(codes) for name, codes in self._runtime.store.devices.items()
             }
         }
+
+
+class TuyaIRLearnedRemote(TuyaIRRemote):
+    """One learned remote, as its own device.
+
+    Identical to the hub remote except that `device:` defaults to this
+    remote's own namespace, so `remote.send_command` on `remote.tv` just needs
+    `command: power`.
+    """
+
+    def __init__(
+        self,
+        entry: ConfigEntry,
+        runtime: TuyaIRRuntime,
+        subentry: ConfigSubentry,
+        hub_device_id: str,
+    ) -> None:
+        super().__init__(entry, runtime)
+        name = subentry.data[CONF_NAME]
+        self._namespace = subentry.data[CONF_NAMESPACE]
+        self._attr_unique_id = f"{entry.entry_id}_remote_{slugify(self._namespace)}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, self._attr_unique_id)},
+            name=name,
+            manufacturer="IR remote",
+            model="Learned codes",
+            via_device_id=hub_device_id,
+        )
+
+    def _resolve(self, command: str, device: str | None) -> str:
+        return super()._resolve(command, device or self._namespace)
+
+    async def async_learn_command(self, **kwargs: Any) -> None:
+        kwargs.setdefault(ATTR_DEVICE, self._namespace)
+        await super().async_learn_command(**kwargs)
+
+    async def async_delete_command(self, **kwargs: Any) -> None:
+        kwargs.setdefault(ATTR_DEVICE, self._namespace)
+        await super().async_delete_command(**kwargs)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Only this remote's own commands, not the whole hub's library."""
+        return {"commands": self._runtime.store.commands(self._namespace)}

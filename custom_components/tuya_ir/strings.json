@@ -2,8 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "Tuya IR Hub",
-        "description": "Connect to the hub over your LAN. The local key comes from the Tuya IoT platform or a Smart Life export.",
+        "title": "Connect to the hub",
+        "description": "Run `python -m tinytuya wizard` to get the device ID and local key, and `python -m tinytuya scan` to find the IP.",
         "data": {
           "host": "IP address",
           "device_id": "Device ID",
@@ -11,8 +11,19 @@
           "protocol": "Protocol version"
         },
         "data_description": {
+          "device_id": "The hub's own ID. Appliances you added in the Tuya app are cloud-only virtual remotes and cannot be used here.",
           "protocol": "Most recent hubs are 3.5. If setup fails, try 3.4 or 3.3.",
           "local_key": "16 characters. It changes every time the device is re-paired in the app."
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure hub",
+        "description": "Update the address or credentials without losing the appliances and remotes behind this hub. The local key changes every time the hub is re-paired in the Tuya app.",
+        "data": {
+          "host": "IP address",
+          "device_id": "Device ID",
+          "local_key": "Local key",
+          "protocol": "Protocol version"
         }
       }
     },
@@ -20,53 +31,78 @@
       "cannot_connect": "Could not open a session. Check the IP, device ID, local key, and protocol version. A wrong protocol version usually looks like a wrong key."
     },
     "abort": {
-      "already_configured": "This hub is already set up."
+      "already_configured": "This hub is already set up.",
+      "reconfigure_successful": "Hub updated.",
+      "wrong_hub": "That device ID belongs to a different hub. Add it as a new hub instead."
     }
   },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Tuya IR Hub",
-        "menu_options": {
-          "add": "Add an appliance",
-          "remove": "Remove an appliance",
-          "learn": "Learn a remote button"
+  "config_subentries": {
+    "appliance": {
+      "initiate_flow": {
+        "user": "Add an appliance",
+        "reconfigure": "Reconfigure appliance"
+      },
+      "entry_type": "Appliance",
+      "step": {
+        "user": {
+          "title": "Add an appliance",
+          "description": "Creates a thermostat card driven by a built-in protocol codec. No learning needed — every temperature, mode and fan speed works immediately.",
+          "data": {
+            "name": "Name",
+            "codec": "Appliance type"
+          },
+          "data_description": {
+            "codec": "Godrej air conditioners run the Gree protocol, so try 'Gree AC' for other brands before assuming yours is unsupported."
+          }
+        },
+        "reconfigure": {
+          "title": "Reconfigure appliance",
+          "data": {
+            "name": "Name",
+            "codec": "Appliance type"
+          }
         }
       },
-      "add": {
-        "title": "Add an appliance",
-        "description": "Creates a climate entity driven by a built-in protocol codec.",
-        "data": {
-          "name": "Name",
-          "codec": "Appliance type"
-        }
+      "error": {
+        "duplicate_name": "An appliance with that name already exists."
       },
-      "remove": {
-        "title": "Remove appliances",
-        "data": {
-          "appliances": "Appliances to remove"
-        }
-      },
-      "learn": {
-        "title": "Learn a remote button",
-        "description": "Give the appliance and button a name, then submit and immediately point the physical remote at the hub and press the button.\n\nAlready learned: {known}",
-        "data": {
-          "device": "Appliance name (e.g. tv, fan)",
-          "command": "Button name (e.g. power, volume_up)",
-          "timeout": "Seconds to wait for the button press"
-        }
+      "abort": {
+        "no_codecs": "No appliance codecs are installed.",
+        "reconfigure_successful": "Appliance updated."
       }
     },
-    "error": {
-      "duplicate_name": "An appliance with that name already exists.",
-      "learn_failed": "Could not talk to the hub while learning. Check that it is online.",
-      "learn_timeout": "No IR signal received. Point the remote at the hub, get close, and try again."
-    },
-    "abort": {
-      "no_codecs": "No appliance codecs are installed.",
-      "nothing_to_remove": "There are no appliances to remove.",
-      "learn_success": "Learned {command} for {device} ({length} characters). Send it with the remote.send_command action.",
-      "not_loaded": "The hub is not loaded. Reload the integration and try again."
+    "remote": {
+      "initiate_flow": {
+        "user": "Add a learned remote",
+        "reconfigure": "Learn a button"
+      },
+      "entry_type": "Learned remote",
+      "step": {
+        "user": {
+          "title": "Add a learned remote",
+          "description": "Groups the buttons you teach the hub, e.g. 'TV' or 'Fan'. You will teach it buttons from its own device page afterwards.",
+          "data": {
+            "name": "Name"
+          }
+        },
+        "reconfigure": {
+          "title": "Learn a button",
+          "description": "Name the button, then submit and immediately point the physical remote at the hub and press it. Get close — within a foot.\n\nAlready learned: {known}",
+          "data": {
+            "command": "Button name (e.g. power, volume_up)",
+            "timeout": "Seconds to wait for the button press"
+          }
+        }
+      },
+      "error": {
+        "duplicate_name": "A remote with that name already exists.",
+        "learn_failed": "Could not talk to the hub while learning. Check that it is online.",
+        "learn_timeout": "No IR signal received. Point the remote at the hub, get close, and try again."
+      },
+      "abort": {
+        "not_loaded": "The hub is not loaded. Reload the integration and try again.",
+        "learn_success": "Learned {command} for {device} ({length} characters). Send it with the remote.send_command action."
+      }
     }
   },
   "entity": {
