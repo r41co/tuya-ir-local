@@ -67,6 +67,19 @@ STEP_USER = vol.Schema(
 SCAN_SECONDS = 12
 
 
+def _protocol(version: Any) -> float:
+    """Normalise a scanned protocol version to something the selector accepts.
+
+    The scanner reports it as a string; the selector's options are floats, and
+    a suggested value that matches no option leaves the field blank.
+    """
+    try:
+        parsed = float(version)
+    except (TypeError, ValueError):
+        return DEFAULT_PROTOCOL
+    return parsed if parsed in SUPPORTED_PROTOCOLS else DEFAULT_PROTOCOL
+
+
 def _scan() -> dict[str, dict[str, Any]]:
     """Listen for Tuya UDP announcements. Blocking -- call from an executor.
 
@@ -125,7 +138,7 @@ class TuyaIRConfigFlow(ConfigFlow, domain=DOMAIN):
             self._prefill = {
                 CONF_HOST: found["ip"],
                 CONF_DEVICE_ID: found["gwId"],
-                CONF_PROTOCOL: found["version"],
+                CONF_PROTOCOL: _protocol(found.get("version")),
             }
             return await self.async_step_manual()
 

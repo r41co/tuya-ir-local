@@ -146,7 +146,18 @@ async def test_scan_prefills_everything_but_the_key(hass: HomeAssistant, patched
     }
     assert suggested[CONF_HOST] == "192.168.1.65"
     assert suggested[CONF_DEVICE_ID] == "bfa1b2c3d4e5f60718293a"
-    assert suggested[CONF_PROTOCOL] == "3.5"
+    assert suggested[CONF_PROTOCOL] == 3.5  # float, or the selector shows blank
+
+
+@pytest.mark.parametrize(
+    ("reported", "expected"),
+    [("3.5", 3.5), (3.3, 3.3), ("3.9", 3.5), (None, 3.5), ("", 3.5)],
+)
+async def test_scanned_protocol_is_normalised(hass: HomeAssistant, patched_hub, reported, expected) -> None:
+    """An unparseable or unsupported version must fall back, not blank the field."""
+    from custom_components.tuya_ir.config_flow import _protocol
+
+    assert _protocol(reported) == expected
 
 
 async def test_scan_hides_hubs_already_configured(hass: HomeAssistant, patched_hub) -> None:
