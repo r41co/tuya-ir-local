@@ -11,7 +11,7 @@ Target: a Tuya Smart IR hub on the LAN. Device IDs and addresses below are place
 | `status()` / DP_QUERY | **Never works — by design** | replies `json obj data unvalid` |
 | Control (write) | **Works** | `cmd=0x0d` ACK, retcode 0 |
 | IR learn | **Works** | learned code reported on **DP 202** |
-| IR synthesis | **Works** | Godrej frames generated directly — learning optional |
+| IR synthesis | **Works** | Gree frames generated directly — learning unnecessary |
 | IR send | DP **201** | JSON blob, `control_type=1` |
 
 ## Why every HACS plugin failed
@@ -76,15 +76,64 @@ An AC remote is **stateful** — each press transmits the *entire* state
 them. Learning them by hand is not realistic, and pulling them from Tuya's
 cloud codeset is a workaround rather than a fix.
 
-The real fix: the Godrej protocol was already reverse-engineered in
+The frame was first reverse-engineered from scratch in
 [milindmadhukar/universal-ir](https://github.com/milindmadhukar/universal-ir)
-(ESPHome, verified bit-for-bit against 70 captured frames). Porting that frame
-builder to Python means **any state can be synthesized on demand** — no
-learning, no cloud, no codeset to maintain. `godrej.py` does this.
+(ESPHome, verified bit-for-bit against 70 captured frames) as an unnamed
+"LG-extended" format. That was enough to synthesize cool-mode frames, but the
+mode field was never found and the checksum carried an unexplained constant.
 
-### Godrej frame format
+## It is the Gree protocol
 
-LG-extended, 38 kHz, 67 data bits (LSB-first) in two blocks:
+The frame is **Gree**, which [IRremoteESP8266](https://github.com/crankyoldgit/IRremoteESP8266)
+implements in full. This is not an argument from timing resemblance — every one
+of these is a structural check, and all of them pass:
+
+| Check | Result |
+|---|---|
+| bits 32–34 | `0b010` = `kGreeBlockFooter` |
+| state after removing that footer | `19 0E 60 50 06 20 00 30` |
+| byte 3 high nibble | `0b0101` — Gree's constant |
+| byte 5 high bits | `0b100` — Gree's constant |
+| the ten "unmapped" swing patterns | the `kGreeSwingV` constants, in order |
+| power appearing at bits 3 *and* 22 | Gree YAW1F, where `ModelA` mirrors power |
+| Kelvinator block checksum vs. the old codec | **1200/1200 exact** |
+
+That last row also dissolves the mystery constant. The old checksum was
+`(nibble0 + temp_nibble + 12) & 0xF`; the real Gree rule sums the low nibbles of
+bytes 0–3, the high nibbles of bytes 4–6, and 10. The `12` was simply
+`0 + 0 + 0 + 2 + 0 + 10` — the nibbles that could never change while only cool
+mode was reachable. A curve fit that holds right up until you set a timer or a
+horizontal swing.
+
+So "67 bits in two blocks" is Gree's 32 data bits + a 3-bit block footer + 32
+data bits, and the fields were never unknown — merely unlabelled:
+
+```
+byte 0  Mode:3  Power:1  Fan:2  SwingAuto:1  Sleep:1
+byte 1  Temp:4  TimerHalfHr:1  TimerTensHr:2  TimerEnabled:1
+byte 2  TimerHours:4  Turbo:1  Light:1  ModelA:1  Xfan:1
+byte 3  ..:2  TempExtraDegreeF:1  UseFahrenheit:1  const 0b0101:4
+byte 4  SwingV:4  SwingH:3  ..:1
+byte 5  ..:5  const:3
+byte 6  (unused)
+byte 7  ..:4  Checksum:4
+```
+
+Mode values: `Auto 0, Cool 1, Dry 2, Fan 3, Heat 4, Econo 5`. The remote's
+**HUMID** is Gree's `Dry`; its **BLOW** is Gree's `Fan`; its **TURBO** is bit 20.
+
+Corroborating non-IR evidence: the Godrej owner's manual is a Gree manual in all
+but name — the E1/E3/E4/E6, H3/H4/H6 and F1–F4 error codes match Gree's table
+verbatim, "BLOW" is Gree's X-Fan, "I-Sense" is Gree's I-Feel, and the 16–31 °C
+span is Gree's 4-bit base-16 field.
+
+Worth recording as a negative result: **no IR database anywhere carries Godrej**
+— not IRremoteESP8266, Flipper-IRDB, SmartIR, IRDB, HeatpumpIR, LIRC or pyhvac.
+It was never needed. It is Gree.
+
+### Wire format
+
+38 kHz, 67 data bits (LSB-first) in two blocks:
 
 ```
 header(9105/4553) -> block0[bits 0..34] -> gap(632/20237)
@@ -92,27 +141,40 @@ header(9105/4553) -> block0[bits 0..34] -> gap(632/20237)
 bit mark 632us; space 579us = 0, 1711us = 1   ->  140 pulses total
 ```
 
-| Field | Data bits | Encoding |
+The nominal Gree timings are 9000/4500/620/540/1600 with a 19980 µs message
+space; this unit runs 1–7% long, comfortably inside any decoder's tolerance.
+
+### One open question
+
+The fan values read off the original captures are rotated by two from Gree's
+canonical ordering (`old = gree ^ 0b10`):
+
+| label | this codec | canonical Gree |
 |---|---|---|
-| power | 3 and 22 | 1 = on |
-| fan | 4–5 | Low=3, Med=0, High=1, Auto=2 |
-| temp | 8–11 | °C − 16 |
-| swing | 6, 35, 36, 37, 38 | 10 captured patterns |
-| checksum | 63–66 | `(nibble0 + temp_nibble + 12) & 0xF` |
+| auto | 2 | 0 |
+| low | 3 | 1 |
+| medium | 0 | 2 |
+| high | 1 | 3 |
+
+Bit *positions* agree with Gree exactly, so this is a value-to-label question,
+not a structural one. The captured values are kept because they came from this
+actual remote — but neither ordering has been confirmed against the unit's
+display, and it is worth one test.
 
 ### Verification
 
-`godrej.py` round-trips every state through the full chain
-(bits → pulses → Tuya base64 → pulses → bits): **1200/1200 combinations exact**
-— 16–30 °C × 4 fan speeds × on/off × all 10 swing patterns. That validates both
-the port and the base64 encoder offline, without touching the hub.
+The Gree rebase reproduces the previous implementation **byte for byte across
+all 1200 states** it could express (15 temps × 4 fans × 10 swings × on/off), and
+every state in the widened space — now including Cool/Dry/Fan modes, Turbo and
+Sleep — produces a frame whose checksum verifies. Those are permanent tests in
+`tests/test_gree_codec.py`, anchored on golden codes frozen from the pre-Gree
+implementation.
 
-Confirmed on real hardware: commanding 24 °C then 26 °C/low changed the AC's
-display to match each time.
-
-Cloud extraction (`tools/research/cloud_pull.py`) is retained for *other* appliances
-whose protocol isn't known — it converts cloud hex codes to local base64 via
-`hex_to_pulses()` → `pulses_to_base64()`.
+Cloud extraction (`tools/research/cloud_pull.py`) is retained for *other*
+appliances whose protocol isn't known — it converts cloud hex codes to local
+base64 via `hex_to_pulses()` → `pulses_to_base64()`. It is no use for this AC:
+Tuya's own docs exclude Godrej from multi-condition AC control, and their
+abstraction caps at 30 °C where Gree's field reaches 31 °C.
 
 ## Home Assistant integration
 
@@ -122,6 +184,10 @@ installed that way if published.
 
 The three mainstream Tuya integrations (official, localtuya, tuya-local) support
 neither IR remotes nor sub-devices, which is the ceiling everyone hits.
+
+Requires Home Assistant **2026.8** — config subentries landed in 2025.3, and
+`via_device_id` (which replaces the now-deprecated `via_device` tuple) in
+2026.8.
 
 ### Design constraints that shaped it
 
@@ -145,9 +211,26 @@ guard exists in the ESPHome build for the same reason.
 it on DP 202, and only then can we retransmit — a few hundred ms of latency,
 and rapid bursts can drop frames since it cannot listen and transmit at once.
 
+**Hubs are config entries; their devices are subentries.** One entry per hub,
+keyed by device id. Each appliance and each learned remote is a
+`ConfigSubentry`, so it gets its own registry device, its own name and its own
+remove button, and entities are added with `config_subentry_id=` so ownership
+follows. Version 1 entries kept appliances in a list in `options` and learned
+remotes as bare namespace strings; `async_migrate_entry` converts both without
+touching entity unique ids, so entity ids and recorder history survive.
+
 **Codecs are drop-in.** `codecs/` is scanned at import, so adding an appliance
 is one file: define `slug`, `name`, capability lists and `encode()`. It appears
 in the config-flow dropdown automatically.
+
+**Codecs do not import Home Assistant.** Capabilities are declared as plain
+strings matching `HVACMode` values, so a codec runs under a bare `python` — which
+is what lets `tools/godrej.py` be a thin shim over `codecs/_gree.py` rather than
+a second copy of the protocol that drifts.
+
+**The climate entity declares nothing of its own.** Modes, fan speeds, swing
+positions, presets and the supported-features flags are all read off the codec.
+A codec with no swing list gets no swing control, rather than a dead one.
 
 ### No state feedback, by nature
 
@@ -161,11 +244,13 @@ break sending.
 
 | Check | Result |
 |---|---|
-| Godrej codec vs. verified standalone | 120/120 identical |
-| Full state space round-trip (incl. swing) | 1200/1200 exact |
-| Frame parsing / dps extraction unit tests | 11/11 pass |
-| Module imports vs. Home Assistant 2026.8.2 | 11/11 clean |
-| Entity contracts (features, modes, schema) | 24/24 pass |
+| Gree codec vs. pre-Gree implementation | 1200/1200 states byte-identical |
+| Checksum valid across the widened state space | 5400/5400 |
+| Codec / protocol tests (`test_gree_codec.py`) | 19/19 pass |
+| Frame parsing, dps extraction (`test_hub_parsing.py`) | 12/12 pass |
+| Config, reconfigure and subentry flows (`test_config_flow.py`) | 14/14 pass |
+| End-to-end against a real HA instance (`test_integration.py`) | 14/14 pass |
+| Migration and two-hub isolation (`test_multi_hub.py`) | 6/6 pass |
 | Live transport against the hub | connect, send, heartbeat, stop — all pass |
 
 Reproduce with `pytest tests/ -v` (unit + Home Assistant integration tests),
