@@ -184,6 +184,7 @@ The protocol is synthesized, so every combination works from the start.
 |---|---|
 | **Godrej AC** | 16–30 °C, Cool / Humid / Blow, fan auto·low·medium·high, 10 swing positions, Turbo and Sleep presets |
 | **Gree AC (and compatible)** | the same protocol unrestricted — adds Heat and Auto |
+| **Daikin AC (ARC433/443/466)** | 18–30 °C, Auto / Cool / Humid / Blow / Heat, fan auto·quiet·low·medium·high, vertical and horizontal swing, Turbo (POWERFUL) and Eco (ECONO) presets. 280-bit protocol only; not yet tested on hardware |
 
 Godrej air conditioners run the **Gree** protocol (see
 [docs/PROTOCOL.md](docs/PROTOCOL.md) for how that was established), so the Gree
